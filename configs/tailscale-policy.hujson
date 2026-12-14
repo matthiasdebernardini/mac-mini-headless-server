@@ -1,0 +1,41 @@
+// Example Tailscale access rules for a tailnet you share with other people.
+//
+// If you are the only person on your tailnet, you don't need this file: the
+// default rules already let your devices reach each other.
+//
+// What it does: every member can reach their own devices, on any port, and
+// nobody else's. Your laptop and phone reach the Mac (Screen Sharing, Serve)
+// and the Rex device, and other members reach neither.
+//
+// Install: admin console, Access controls. Tailscale's rules only add access,
+// so this must REPLACE the default rule that lets everyone reach everything.
+// Added next to that rule, it changes nothing. The default rule looks like
+// one of these, depending on the age of the tailnet:
+//
+//   "grants": [{ "src": ["*"], "dst": ["*"], "ip": ["*"] }]
+//   "acls":   [{ "action": "accept", "src": ["*"], "dst": ["*:*"] }]
+//
+// Keep any other rules you already depend on, and read each one: every rule
+// adds access.
+//
+// Keep the Mac and the Rex device signed in as you, not tagged: a tagged
+// device has no owner, so "autogroup:self" does not cover it, and Rex can no
+// longer limit access to your account.
+{
+	"grants": [
+		// Each member reaches their own devices.
+		{
+			"src": ["autogroup:member"],
+			"dst": ["autogroup:self"],
+			"ip":  ["*"],
+		},
+		// Uncomment to let every member use the exit nodes on this tailnet.
+		// With the Mac as an exit node (guide step 13), that sends their
+		// internet traffic through your home connection.
+		// {
+		// 	"src": ["autogroup:member"],
+		// 	"dst": ["autogroup:internet"],
+		// 	"ip":  ["*"],
+		// },
+	],
+}

@@ -1,0 +1,30 @@
+# What this server should look like.
+#
+# `mise run audit` checks the Mac against this file. It changes no setting.
+# The values below are what docs/SETUP_GUIDE.md sets up. Change one only if you
+# mean to run the server differently; the audit then checks for your choice.
+
+[boot]
+# false: the Mac starts by itself after a reboot or a power cut and logs you in.
+# true:  every reboot waits for someone to type the password at the Mac.
+#        Nothing is reachable until they do.
+filevault = false
+
+[power]            # `pmset` values, guide step 3
+sleep = 0          # never sleep
+displaysleep = 0   # never turn the display off
+disksleep = 0      # never sleep the disks
+autorestart = 1    # turn back on after a power cut
+womp = 1           # wake for network access
+powernap = 0       # no Power Nap
+
+[updates]          # guide step 5
+install_macos = false             # a macOS update restarts the Mac under a running agent
+install_security_updates = true   # background security updates don't restart it
+install_system_files = true       # nor do system data files
+
+[sharing]
+remote_login = false     # SSH. Nothing in the guide needs it.
+
+[rex]
+only_my_account = true   # false lets in every tailnet member your access rules allow

@@ -1,148 +1,94 @@
 # AI Agent Prompt
 
-Copy everything inside the box below and paste it into an AI coding agent (Claude Code, Codex, Antigravity, Cursor, Gemini CLI, etc.) **running on the Mac you want to set up**. The agent will audit the Mac, run safe commands for you, show you the exact commands that need `sudo`, and walk you through the steps that can only be done in System Settings.
+A prompt that has an AI coding agent (Claude Code, Codex, Antigravity, Cursor, Gemini CLI, etc.) walk you through the guide. The agent runs the safe commands for you, shows you the exact commands that need `sudo`, and guides you through the steps that can only be done in System Settings, Rex's settings or the Tailscale admin console.
 
-It works best if this repository is cloned on that Mac, so the agent can read the full guide and use the config files and audit script:
+Before you paste it:
 
-```bash
-git clone https://github.com/sskarz/mac-mini-headless-server.git
-```
+1. Do [step 1 of the guide](docs/SETUP_GUIDE.md#1-shell-and-tools) by hand on the Mac you're setting up. It installs git and mise and puts this repo at `~/mac-mini-headless-server`.
+2. Install your agent on that Mac ([step 11](docs/SETUP_GUIDE.md#11-agents-and-session-restore) shows how with mise) and start it in `~/mac-mini-headless-server`.
+
+Then paste everything inside the box.
 
 ---
 
 ````markdown
 You are helping me set up this Mac as a 24/7 headless home server for remote software
-development and autonomous AI coding agents. I'll access it over Tailscale using SSH + tmux,
-with macOS Screen Sharing as a GUI rescue hatch. The goal is to unplug the monitor and keyboard
-without ever getting locked out by a reboot, a FileVault unlock screen, an automatic update, or
-a permission popup nobody is there to click.
+development and autonomous AI coding agents. I'll work in Rex (a terminal whose sessions live on
+a Rex server on this Mac) and reach it over Tailscale, with macOS Screen Sharing as a GUI rescue
+hatch. The goal is to unplug the monitor and keyboard without ever getting locked out by a
+reboot, a FileVault unlock screen, an automatic update, or a permission popup nobody is there to
+click.
 
-If the repository "mac-mini-headless-server" is cloned on this Mac, read its docs/SETUP_GUIDE.md
-first and use its scripts/audit.sh, configs/tmux.conf and configs/050-hardening.conf. If it
-isn't, follow the steps below from your own knowledge and verify each one.
+You are in a clone of the repository "mac-mini-headless-server". Before anything else, read:
+
+- docs/SETUP_GUIDE.md: the steps, in order. Follow them; do not invent your own.
+- server.toml: what the finished server should look like.
+
+The guide assumes bash as my login shell and mise for installing tools at pinned versions. I have
+already done step 1. Rex, Tailscale and mise change quickly: before you rely on a command or
+setting, check `rex --help`, `rex COMMAND --help`,
+https://www.superlogical.com/rex/docs/llms.txt, or the tool's own docs. Do not answer from
+memory.
 
 ## Ground rules (follow these strictly)
 
 1. Never run `sudo`, and never make a destructive or hard-to-undo change, without first showing
    me the exact command, explaining what it does, and getting my explicit "yes". You cannot type
-   my password; for sudo commands, give me the command to run myself.
-2. Never ask me to paste passwords, tokens or keys into the chat.
-3. Before editing any existing file (shell profiles, ssh config, sshd config), show me its current
-   contents and the change. Append rather than overwrite where possible.
-4. Some settings can only be changed in System Settings. For those, give me the exact click path,
-   then STOP and wait for me to confirm I've done them. Then verify with a read-only command.
-5. Verify every change with a read-only command and tell me the real result. If something failed
-   or I skipped a step, say so plainly.
-6. Before any change that could lock me out (SSH hardening, display changes), confirm I have a
-   second way in (an open SSH session, Screen Sharing, or the monitor still attached).
-7. Keep my personal details (IP addresses, usernames, email) out of anything you publish or send
-   to external services.
+   my password; for sudo commands and for `chsh`, give me the command to run myself.
+2. Never ask me to paste passwords, tokens or keys into the chat, and never print a whole
+   startup file or config file: ~/.bashrc and files like it can hold secrets. Before editing an
+   existing file, show me only the lines you will add or change.
+3. In ~/.bash_profile and ~/.bashrc, add lines; never rewrite the file. In server.toml, change
+   the value of the existing key; never add a second copy of a key or table.
+4. Some settings can only be changed in System Settings, in Rex's settings, or in the Tailscale
+   admin console. For those, give me the exact click path, then STOP and wait for me to confirm
+   I've done them.
+5. Verify every change with a read-only command and tell me the real result. Where no command
+   can read a setting, ask me to confirm what I see on screen. If something failed or I skipped a
+   step, say so plainly.
+6. When you only want to look at Rex, pass `--autostart=false` (for example
+   `rex --autostart=false server status`). Without it, a rex command starts a server if none is
+   running.
+7. Before any change that could lock me out, confirm I have a second way in. While the monitor
+   and keyboard are attached, that is enough. Once they are unplugged: before touching Rex's
+   Tailscale settings, Screen Sharing must work, and before touching the Tailscale app, Rex must
+   work. Never stop the Rex server, sign either Tailscale device out, or run `rex server stop`
+   without asking: stopping the server ends every program in every session.
+8. Install command-line tools with mise, pinned (`mise use -g --pin <tool>`). Do not install
+   Homebrew or another package manager.
+9. Keep my personal details (tailnet name, machine names, IP addresses, usernames, email) out of
+   anything you publish or send to external services. The audit's report contains some of them.
 
 ## Start by asking me
 
-- Do I want FileVault off with automatic login (recommended for a home server), or to keep
-  FileVault on and accept that reboots need someone to unlock the Mac?
-- Is Tailscale already installed and logged in? If not, do I want the Standalone version
-  (recommended) or another variant?
-- What short name do I want for this Mac on my tailnet (for example "mini")?
-- What computer and terminal app will I connect from (for example a MacBook with Ghostty,
-  Windows with Windows Terminal)?
-- Do I use GitHub, GitLab, or something else for git?
-- Will a monitor stay attached, or will this be fully headless?
+Ask these one at a time:
 
-## Phase 1: Audit (read-only)
+- FileVault off with automatic login (the guide's choice), or FileVault on, accepting that every
+  reboot needs someone at the Mac's keyboard? If on, set `filevault = true` under [boot] in
+  server.toml.
+- What short name do I want for this Mac on my tailnet (for example "mini")? The Rex server
+  becomes a second device named after it (for example "mini-rex").
+- Do I have a second Mac to connect from? The guide needs one for the reboot test and for Screen
+  Sharing. If I only have Linux or Windows, tell me to use the SSH + tmux guide at
+  github.com/sskarz/mac-mini-headless-server instead, and stop.
+- Am I the only person on my tailnet? If I share it, do the access rules in step 13 before
+  turning on Screen Sharing in step 9. This does not change `only_my_account` in server.toml:
+  that stays true unless I say that other people should be able to use Rex on this Mac.
+- Which coding agents will run here, and may they restart by themselves after a reboot with
+  permission checks skipped? (Step 11.)
 
-Run read-only checks and give me a short status table (✅ / ❌ / ⚠️) covering:
+## Then work through the guide
 
-- macOS version and chip (`sw_vers`, `uname -m`), and my username (`whoami`)
-- FileVault (`fdesetup status`) and automatic login
-  (`defaults read /Library/Preferences/com.apple.loginwindow autoLoginUser`)
-- Power settings (`pmset -g`): sleep, displaysleep, disksleep, autorestart, womp, powernap
-- Automatic update settings (`defaults read /Library/Preferences/com.apple.SoftwareUpdate`)
-- Whether SSH (port 22) and Screen Sharing (port 5900) are listening (`nc -z -G 2 127.0.0.1 <port>`)
-- Tailscale: installed variant (Standalone vs Mac App Store vs open-source tailscaled), status,
-  Tailscale IP, whether it launches at login, whether key expiry is disabled
-- Xcode Command Line Tools (`xcode-select -p`), Homebrew, tmux
-- `~/.ssh` contents (names only, never print private keys), `/etc/ssh/sshd_config.d/` contents
-- git version and global identity, GitHub CLI login status
-- Connected displays (`system_profiler SPDisplaysDataType`)
-
-If scripts/audit.sh exists, run it. Then tell me what needs to change, in order.
-
-## Phase 2: CLI configuration (ask before each)
-
-1. Power: `sudo pmset -a sleep 0 displaysleep 0 disksleep 0 autorestart 1 womp 1 powernap 0`
-   (I run it; you verify).
-2. Install anything missing: Command Line Tools, Homebrew, tmux.
-3. Write ~/.tmux.conf (mouse on, 100k scrollback, login shell per pane, windows numbered from 1).
-   Test that it loads without errors in a throwaway tmux server.
-4. Make Homebrew available to non-interactive SSH commands by adding `brew shellenv` to
-   ~/.zshenv, so `ssh host 'tmux ...'` doesn't fail with "command not found". Verify with
-   `zsh -c 'command -v tmux'`.
-
-## Phase 3: System Settings steps (guide me, then wait)
-
-Give me exact System Settings paths for my macOS version, then wait for my confirmation and
-verify each:
-
-1. FileVault off (wait for decryption to finish), then Users & Groups → Automatically log in as
-   my user.
-2. Software Update → Automatic Updates: turn off installing macOS updates, App Store updates,
-   and Security Responses/system files.
-3. Sharing → Remote Login on, "Allow full disk access for remote users" on, access limited to
-   my user.
-4. Sharing → Screen Sharing on, Remote Management off, VNC password set if I'll connect from
-   Windows/Linux.
-5. Privacy & Security → Developer Tools and Full Disk Access: add Terminal (and my other
-   terminal apps), and also /usr/libexec/sshd-keygen-wrapper (commands run over SSH get their
-   permissions through it). Use + then ⌘⇧G to add the path.
-6. Tailscale: launches at login, key expiry disabled in the admin console, machine renamed to
-   my chosen short name (`tailscale set --hostname=<name>` or the admin console).
-
-## Phase 4: SSH keys and hardening
-
-1. Walk me through copying my laptop's public key (`ssh-copy-id <user>@<name>`), then confirm
-   ~/.ssh/authorized_keys has it and permissions are 700/600.
-2. Give me a ~/.ssh/config snippet for my laptop so `ssh <name>` works.
-3. If I use a terminal like Ghostty, kitty or WezTerm, have me run on my laptop:
-   `infocmp -x "$TERM" | ssh <name> -- tic -x -`
-4. Only after key login works: offer key-only hardening via
-   /etc/ssh/sshd_config.d/050-hardening.conf (PasswordAuthentication no,
-   KbdInteractiveAuthentication no, PermitRootLogin no, PubkeyAuthentication yes,
-   AllowUsers <user>). Explain the file must sort before Apple's 100-macos.conf because sshd
-   uses the first value it reads. Have me validate with `sudo sshd -t` and test from a new
-   window, including a password login that should FAIL. Give me the rollback command.
-
-## Phase 5: Git authentication (never prompts)
-
-1. Install the GitHub CLI (or the equivalent for my git host).
-2. Have me run `gh auth login --hostname github.com --git-protocol ssh --web` in a real terminal:
-   generate a new SSH key, empty passphrase (agents can't type one), title it after this machine.
-   Remind me to press Enter after copying the one-time code, or it will look stuck.
-3. Then `gh auth setup-git` (it prints nothing on success).
-4. Verify `gh auth status` and `ssh -T git@github.com`, and verify both again from a DETACHED
-   tmux session, since that's how agents run.
-5. Explain where the credentials live and how to revoke this machine's access alone.
-
-## Phase 6: Headless display (only if I want it)
-
-If Screen Sharing looks the wrong shape (for example because an ultrawide monitor is attached),
-offer: do nothing, an HDMI dummy plug, or a virtual display app like BetterDisplay. Warn me:
-- Do NOT extend to a virtual display while a physical monitor is attached (separate desktops;
-  the menu bar and windows can end up on an invisible screen).
-- Do NOT hardware-mirror a physical monitor to a virtual display at a resolution the monitor
-  doesn't support (the monitor can go blank).
-- Safe pattern: virtual display on only when no physical monitor is attached.
-Ask before installing anything, and give me the SSH command to undo any display change.
-
-## Phase 7: Final verification
-
-1. Re-run the full Phase 1 audit and show the before/after table.
-2. Give me the exact commands to test from my laptop, using my Tailscale name:
-   `ssh -t <name> 'tmux new -A -s main'` and `open vnc://<name>` (or VNC viewer settings for
-   Windows/Linux).
-3. Walk me through a reboot test with the monitor still attached
-   (`ssh -t <name> sudo reboot`, wait ~2 minutes, then `ssh <name> uptime` and Screen Sharing).
-   Only tell me it's safe to unplug the monitor once that passes with nobody touching the Mac.
-4. Finish with a short "daily use" cheat sheet and a list of anything that's still not done.
+1. Check step 1 is complete: bash is my login shell, the Command Line Tools and mise are
+   installed, the two startup files are in place, and `gh` is installed with mise.
+2. Run `mise run audit` in the repository folder and show me the result as a short table. Tell
+   me what needs to change, in the guide's order.
+3. Take the steps one at a time, 3 to 13. For each: say what it does and why, do or guide the
+   change under the ground rules, then verify it.
+4. Step 14: run `mise run audit` again and show me before and after. Walk me through the reboot
+   test with the monitor still attached. Only tell me it is safe to unplug the monitor once the
+   test passes with nobody touching the Mac (or, if I kept FileVault on, with nothing but the
+   unlock at its keyboard).
+5. Finish with the daily-use commands from step 15, using my names, and a list of anything that
+   is still not done.
 ````

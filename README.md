@@ -1,86 +1,58 @@
-# Mac mini Headless Server
+# Mac mini Headless Server, with Rex and Tailscale
 
-Turn a Mac mini (or any Apple silicon Mac) into a **24/7 headless home server** for remote development and autonomous AI coding agents, managed over **Tailscale** with **SSH + tmux**, with **Screen Sharing** as a GUI rescue hatch.
+Turn a Mac mini (or any Apple silicon Mac) into a **24/7 headless home server** for remote development and autonomous AI coding agents. You work in **[Rex](https://www.superlogical.com/rex/docs/what-is-rex)**, a terminal whose sessions live on the server, reach it over **Tailscale**, and keep **Screen Sharing** as a GUI rescue hatch.
 
-The goal: unplug the monitor and keyboard, and never get locked out by a reboot, a FileVault unlock screen, a surprise macOS update, or a privacy permission popup that nobody is there to click.
+The goal: unplug the monitor and keyboard, and never get locked out by a reboot, a FileVault unlock screen, a surprise macOS update, or a permission popup that nobody is there to click.
+
+This is a variant of [sskarz/mac-mini-headless-server](https://github.com/sskarz/mac-mini-headless-server) by Sanskar Thapa, which uses SSH + tmux. Use that one if you connect from Linux: Rex has apps for Mac, iPhone and iPad, a Windows app in alpha, and no Linux app yet.
+
+## What you get
+
+| | SSH + tmux | Rex + Tailscale (this guide) |
+|---|---|---|
+| Sessions survive a **reboot** | No | Yes: tabs, panes and history come back, and Claude Code resumes its conversation |
+| Login | SSH keys you copy to the server | Your Tailscale account. Nothing to copy. |
+| Ways in | SSH and Screen Sharing, through one Tailscale device | Rex and Screen Sharing, through **two separate** Tailscale devices, so one can fix the other |
+| From a phone | An SSH app | Rex for iPhone and iPad |
+| Seeing which agent needs you | Attach and look | Each tab shows working, waiting, finished or failed |
+
+It assumes **bash** as the login shell and **[mise](https://mise.jdx.dev)** for installing tools at pinned versions.
+
+## Quick start
+
+Open [docs/SETUP_GUIDE.md](docs/SETUP_GUIDE.md) and start at step 0, on the Mac you're setting up, with a monitor attached. Step 1 installs git and mise and gets this repo onto the Mac, so there is nothing to clone first.
+
+From step 2 on, one command reports where the Mac stands. It changes no setting:
+
+```bash
+mise run audit
+```
+
+If you'd rather be walked through it, [AGENT_PROMPT.md](AGENT_PROMPT.md) is a prompt for an AI coding agent. It needs step 1 done by hand first.
 
 ## What's in this repo
 
 | File | What it is |
 |---|---|
-| [docs/SETUP_GUIDE.md](docs/SETUP_GUIDE.md) | The full step-by-step guide, from audit to reboot test, with explanations, trade-offs and troubleshooting |
-| [AGENT_PROMPT.md](AGENT_PROMPT.md) | A copy-paste prompt for an AI coding agent (Claude Code, Codex, Antigravity, Cursor, etc.) to walk you through the setup safely |
-| [scripts/audit.sh](scripts/audit.sh) | A **read-only** script that reports the current state of everything in the checklist |
-| [configs/tmux.conf](configs/tmux.conf) | A sensible `~/.tmux.conf` for long-running agent sessions |
-| [configs/050-hardening.conf](configs/050-hardening.conf) | An optional SSH hardening drop-in (key-only logins) |
+| [docs/SETUP_GUIDE.md](docs/SETUP_GUIDE.md) | The step-by-step guide, from a fresh Mac to the reboot test |
+| [server.toml](server.toml) | What the server should look like: the guide's choices, in one readable file |
+| [scripts/audit.py](scripts/audit.py) | A **read-only** check of the Mac against `server.toml` |
+| [scripts/test_audit.py](scripts/test_audit.py) | Tests for the audit (`mise run test`) |
+| [mise.toml](mise.toml) | Pins the Python the scripts run on, and names the two commands |
+| [configs/tailscale-policy.hujson](configs/tailscale-policy.hujson) | Example Tailscale access rules for a tailnet you share with other people |
+| [AGENT_PROMPT.md](AGENT_PROMPT.md) | A prompt that has an AI coding agent walk you through the guide safely |
 
-## Quick checklist
-
-Use this as a summary. Each item is explained in the [setup guide](docs/SETUP_GUIDE.md).
-
-**Boot and power**
-- [ ] FileVault off (or a deliberate plan for unlocking it remotely)
-- [ ] Automatic login enabled for your user
-- [ ] Never sleeps: `sleep 0`, `displaysleep 0`, `disksleep 0`
-- [ ] Restarts after power loss: `autorestart 1`
-- [ ] Power Nap off
-- [ ] Automatic macOS update *installs* off
-
-**Remote access**
-- [ ] Tailscale installed, starts at login, logged in
-- [ ] Tailscale key expiry disabled for this machine
-- [ ] Friendly Tailscale machine name (for example `mini`)
-- [ ] Remote Login (SSH) on, limited to your user, full disk access for remote users on
-- [ ] SSH key login works from your laptop
-- [ ] (Optional) Password SSH logins disabled
-- [ ] Screen Sharing on, Remote Management off, VNC password set if you use non-Apple clients
-
-**Developer environment**
-- [ ] Xcode Command Line Tools
-- [ ] Homebrew, on `PATH` for non-interactive SSH commands (`~/.zshenv`)
-- [ ] tmux with a config
-- [ ] Your terminal's terminfo installed on the server (Ghostty, kitty, WezTerm, etc.)
-- [ ] Privacy & Security pre-grants: Developer Tools and Full Disk Access
-- [ ] Git authentication that never prompts (GitHub CLI + a machine-specific SSH key)
-
-**Headless display (optional)**
-- [ ] A sensible screen size for Screen Sharing with no monitor attached (virtual display or HDMI dummy plug)
-
-**Verification**
-- [ ] `scripts/audit.sh` all green
-- [ ] SSH, tmux and Screen Sharing tested from another device
-- [ ] Reboot test passes with nobody touching the Mac
-- [ ] Unplug the monitor and keyboard
-
-## Quick start
-
-On the Mac you're setting up:
-
-```bash
-git clone https://github.com/sskarz/mac-mini-headless-server.git
-cd mac-mini-headless-server
-bash scripts/audit.sh
-```
-
-Then follow [docs/SETUP_GUIDE.md](docs/SETUP_GUIDE.md), or paste [AGENT_PROMPT.md](AGENT_PROMPT.md) into your AI coding agent of choice running on that Mac.
+Configuration is TOML wherever the tool allows it. Two files can't be: Tailscale only reads its access rules as HuJSON, and Rex's config is Lua.
 
 ## Security trade-offs, up front
 
-This setup deliberately trades some security for availability:
+This setup deliberately trades some security for availability. The two big ones: **FileVault is off and the Mac logs in by itself**, so anyone who can touch it has your account, and **your Tailscale account is the login**, so whoever controls that account can run anything on the server as you. That is usually fine for a machine in your home. It is not fine for a laptop or a shared space.
 
-- **FileVault off + automatic login** means anyone with physical access to the Mac has full access to your account. That is usually fine for a machine in your home; it is not fine for a laptop or a shared space.
-- **Passphrase-free SSH key for git** means anything running as your user can push to your repositories. Use a key dedicated to this machine so you can revoke it alone.
-- **Never expose SSH or VNC to the internet.** Everything here assumes access only over Tailscale (or your LAN).
-
-Read the [Security](docs/SETUP_GUIDE.md#security-model-and-trade-offs) section before you start.
+Read the full list in the [Security](docs/SETUP_GUIDE.md#18-security-model-and-trade-offs) section before you start.
 
 ## Compatibility
 
-Written for Apple silicon Macs on recent macOS (Sonoma 14 and later; tested on current releases). System Settings labels move around between macOS versions. If a path in the guide doesn't match exactly, search System Settings for the setting name.
-
-## Contributing
-
-Corrections and improvements are welcome. Open an issue or a pull request, especially if a System Settings path has changed in a newer macOS release.
+For Apple silicon Macs on **macOS 15 or later**, which Rex requires (iOS 26 or later for the iPhone and iPad app). Rex, Tailscale and mise all change quickly: the setting names and commands here were checked against Rex for Mac 1.0.0 (its server reports 0.1.0-preview.25), Tailscale 1.106 and mise 2026.11 in December 2026. If a path in the guide doesn't match exactly, search the app's settings for the setting name, and trust `rex --help` over this guide.
 
 ## License
 

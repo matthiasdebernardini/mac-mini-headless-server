@@ -1,0 +1,13 @@
+# Tools and commands for this repo, run with mise (https://mise.jdx.dev).
+# The scripts use only Python's standard library, so this one pin is all they need.
+
+[tools]
+python = "3.14.11"
+
+[tasks.audit]
+description = "Check this Mac against server.toml. Read-only."
+run = "python scripts/audit.py"
+
+[tasks.test]
+description = "Test the audit against stand-in command output. Touches nothing on this Mac."
+run = "python scripts/test_audit.py"
