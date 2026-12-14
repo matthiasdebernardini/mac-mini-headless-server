@@ -1,11 +1,11 @@
 # Golden Rex: the plan
 
-**Status:** a plan. Nothing in it is built. Written 2026-12-13 on the `golden-rex` branch, which starts from the `rex` branch (the published guide). Two outside models reviewed the first draft and this version includes their findings. See [section 13](#13-review-record).
+**Status:** a plan. Nothing in it is built. Written 2026-12-13 on the `golden-rex` branch, which starts from the `rex` branch (the published guide). Two outside models reviewed the first draft and this version includes their findings. Section 4.8 was rewritten on 2026-12-14, after that review. See [section 13](#13-review-record).
 
 Every claim is marked by how it is known:
 
 - **Measured** means I ran it, on a MacBook (Apple silicon, macOS 27.2) with Apple `container` 1.2.2, a small test image and Rex server 0.1.0-preview.25. None of it was run on a Mac mini, on `container` 1.7, or with the real image.
-- **Docs** means read on 2026-12-13 in the tool's own documentation, source or release notes.
+- **Docs** means read on 2026-12-13 in the tool's own documentation, source or release notes. For section 4.8 and what belongs to it, on 2026-12-14.
 - **Reported** means an outside source says so and nobody here has tried it.
 - **Open** means not known. Every open item that the design leans on is a test in [phase 0](#phase-0-prove-it-by-hand).
 
@@ -35,7 +35,7 @@ How fast is "ready"? Starting the environment itself takes seconds. Cloning a la
 | How is the network isolated? | One private network per environment, plus firewall rules on the Mac. An environment reaches the public internet and two ports on the Mac. Nothing else. | A separate kernel does not stop an agent connecting to another environment, to Screen Sharing on the Mac or to your router. | Docs for the networks. Open for the firewall. **This is the gate: if it cannot be enforced, the build stops.** |
 | How is disk capped? | One fixed-size volume per environment holds everything that changes. The system disk is read-only. | A 1 GiB volume stopped at 1 GiB. | Measured |
 | How are memory and processors capped? | Explicit limits per environment, and a total budget that `grx` reserves before it starts anything. | The tool accepts more than the Mac has, and memory an environment has used is not given back until it stops. | Docs |
-| What about Swift and iOS? | One clean macOS VM image and one working copy of it, made fresh for each task. One iOS task at a time. | Apple's licence allows two extra copies of macOS per Mac. | Docs |
+| What about Swift and iOS? | One clean macOS VM image and one working copy of it, the iOS lab. The lab holds several simulators, one per agent, for one repository at a time. | Apple's licence allows two extra copies of macOS per Mac, so more agents means more simulators, not more VMs. | Docs. Open: simulators inside a VM on Xcode 27. |
 | Where does Rex run? | The one Rex server on the Mac, as today. A tab connects into an environment. | No Rex program inside the images, and nothing new to reach from your phone. | Measured (a tab can run a container shell) |
 | How does a session start? | An Apple Shortcut that creates a Rex session on the Mac mini running `grx new`. Also a Rex command palette entry, and the plain command. | Rex's built-in New Session button cannot be redefined by a script. | Docs. Open on a real phone. |
 | How does code get in and out? | Cloned inside the environment, pushed out as a branch. No folder is shared with the Mac. | A shared folder was 25 times slower for small files here, has an open crash bug, and would let an agent plant a git hook that later runs on the Mac. | Measured, Docs |
@@ -58,7 +58,8 @@ How fast is "ready"? Starting the environment itself takes seconds. Cloning a la
  |  Rex server                                                             |
  |    session web-fix-login  ---->  [ environment web-fix-login ]          |
  |    session api-refactor   ---->  [ environment api-refactor  ]          |
- |    session ios-work       ---->  [ macOS VM ios-work         ]          |
+ |    session ios-checkout   ---->  [ slot in macOS VM ios-lab  ]          |
+ |    session ios-search     ---->  [ slot in macOS VM ios-lab  ]          |
  |                                                                         |
  |  grx             the launcher (Python)                                  |
  |  parley hub      the mailbox            <--- iroh ---  each environment |
@@ -82,6 +83,7 @@ How fast is "ready"? Starting the environment itself takes seconds. Cloning a la
 | `parley` hub | On the Mac, in the background | Its mailbox folder. It accepts only environments that `grx` registered. |
 | Model gateway (omp's) | On the Mac, in the background | Your model logins. It hands out none of them. |
 | An agent | Inside one environment, as the user `dev` | Its own volume. The public internet. The hub and the gateway. **Not** the Mac's files, the Mac's other ports, your home network, your tailnet or another environment. |
+| An agent on iOS work | Inside the macOS VM `ios-lab`, in its own slot, as the VM's one user | The lab's whole disk, **the other slots included**. The public internet. The hub and the gateway. **Not** the Mac's files, the Mac's other ports, your home network, your tailnet or a Linux environment. |
 
 ### Words used below
 
@@ -93,6 +95,9 @@ How fast is "ready"? Starting the environment itself takes seconds. Cloning a la
 | Volume | A virtual disk of a fixed size that a container attaches. It outlives the container. |
 | Environment | One volume, one container on it, one private network and one record, for one repository and branch. |
 | Session, tab | A Rex session holds tabs. An environment is a separate computer that a tab connects to. One session per environment. |
+| Simulator | Apple's software iPhone or iPad that runs on a Mac. iOS apps are tested in it. |
+| Lab | The one working macOS VM, `ios-lab`, where Xcode work happens. |
+| Slot | One agent's place in the lab: its own simulator, clone and build folder. |
 | Seed | The copy of your agent settings that goes into the golden image. |
 | Token | A string that proves who you are to a service. Its scope is what it is allowed to do. |
 | Gateway | A program on the Mac that adds your real login to a request, so the login never enters the environment. |
@@ -142,7 +147,7 @@ Rules:
 
 | Command | What it does |
 |---|---|
-| `grx new [REPO] [--branch NAME] [--profile P] [--agent A]` | Creates an environment, clones, branches, starts the agent. With no arguments it shows your repositories as a numbered list. |
+| `grx new [REPO] [--branch NAME] [--profile P] [--agent A] [--ios]` | Creates an environment, clones, branches, starts the agent. With no arguments it shows your repositories as a numbered list. With `--ios` it adds a slot in the iOS lab instead ([4.8](#48-swift-and-ios)). |
 | `grx attach NAME` | Connects this tab to an environment, starting it if it is stopped. |
 | `grx ls` | One row per environment: repository, branch, state, caps, disk used, last use. |
 | `grx stop NAME`, `grx start NAME` | Frees or reclaims its memory. The volume stays. |
@@ -158,7 +163,7 @@ Rules:
 
 What `grx new` does, in order:
 
-1. **Reserves memory and disk** from the budget, under a lock, so two taps at once cannot both get the last slot. On any failure the reservation is released.
+1. **Reserves memory and disk** from the budget, under a lock, so two taps at once cannot both take the last of the budget, or both create the iOS lab. On any failure the reservation is released.
 2. **Creates the network and the volume.**
 3. **Prepares the volume once**, in a short-lived container that runs as root: it copies the template home in, gives it to `dev`, and writes a marker file last. A volume without the marker is treated as unfinished and is prepared again.
 4. **Starts the long-lived container**: as the user `dev`, all extra privileges dropped, system disk read-only, memory and processor limits set, a process limit set, with a tiny first process that does nothing but stay alive.
@@ -228,7 +233,7 @@ The budget, in `golden.toml`:
 
 | What | Counts |
 |---|---|
-| Memory | The limit of every **running** environment, a small overhead for each (Reported: about 128 MiB and one extra processor per VM, which is why a 2-processor container showed 3), the macOS VM when it runs, and the image builder while it builds |
+| Memory | The limit of every **running** environment, a small overhead for each (Reported: about 128 MiB and one extra processor per VM, which is why a 2-processor container showed 3), the iOS lab at its full size while it runs ([4.8](#48-swift-and-ios)), and the image builder while it builds |
 | Disk | The volume of every environment that **exists**, stopped ones included, plus images, the macOS VM images and the hub's mailbox |
 
 - `grx new` and `grx start` refuse to pass the budget. The default memory budget is half the Mac's memory. That is a cautious share for a dedicated server and yours to raise.
@@ -241,7 +246,7 @@ A plain consequence: **the Mac's memory decides how many environments run at onc
 | Mac mini memory | Default budget | Runs at once |
 |---|---|---|
 | 32 GB | 16 GiB | One `rust`, or two `light` |
-| 64 GB | 32 GiB | Two `rust`, or one `rust` and the macOS VM and one `light` |
+| 64 GB | 32 GiB | Two `rust`, or the three-slot iOS lab and one `light` |
 | 128 GB | 64 GiB | Four `rust` |
 
 Two Rust agents talking to each other need a 64 GB Mac at the default budget, or a larger share on a 32 GB one.
@@ -376,20 +381,71 @@ A Linux container cannot build an iOS app. Xcode runs only on macOS, and Apple's
 - **Swift packages** (build, test, format, lint) run in the ordinary Linux environments.
 - **Xcode work** runs in a macOS VM made with Tart (now maintained by OpenAI, free for internal use).
 
-**Two copies, used like this:** one clean image, `ios-base`, that never does work, and one working copy, `ios-work`, cloned from it for each task and deleted afterwards. A clone is instant and takes disk only as it changes. (Docs.)
+**One lab, several simulators.** There are two copies of macOS: one clean image, `ios-base`, that never does work, and one working copy, `ios-lab`, cloned from it. A clone is instant and takes disk only as it changes. (Docs.) The lab holds several **slots**, one per agent, so several agents can each test a different feature of the same app at the same time. Each slot has its own simulator, Apple's software iPhone that runs on a Mac.
 
-| | Linux environment | macOS VM |
+**Why not one VM per feature.** Apple's licence allows "up to two additional copies or instances" of macOS on a Mac, and its virtualization layer refuses a third running macOS VM. (Reported.) Tart sits on that layer. So does Lume, the VM tool of the Cua project, and Cua's guide says it plainly: "macOS runs at most two virtual machines at a time on one Mac". (Docs.) More agents therefore means more simulators, not more VMs. Whether an image that is stored and never started counts as a copy is a legal question I cannot settle. It is in [section 11](#11-decisions-that-are-yours).
+
+A slot is one agent's place in the lab:
+
+| A slot has | Why |
+|---|---|
+| Its own simulator, a copy of a prepared one, always named by its ID | Two agents on one simulator collide: both builds pass and the wrong app is on screen. (Reported: one tool vendor's test.) |
+| Its own clone of the repository, on its own branch | The same as a Linux environment. |
+| Its own build folder, inside the slot's folder | No build is shared by accident, and a slot can be deleted whole. |
+| Its own Rex session and its own `parley` address | So you and other agents can reach that one agent. Inside a lab an address is a label, not proof (below). |
+
+What the lab is, and what it is not:
+
+- **The lab is the wall. A slot is not.** Every slot runs as the VM's one user. An agent in one slot can read another slot's code and its `parley` key, and one careless use of `simctl`, Apple's simulator command (`simctl shutdown all`, `simctl erase all`), stops or wipes every slot's simulator. Slots prevent the common accident, two agents on one simulator. They do not contain a misbehaving agent. The VM still keeps all of them away from the Mac and from every Linux environment.
+- **So the hub treats a lab as one sender.** One slot could send mail under another slot's address. The limits in [4.7](#47-agent-messaging-parley) therefore count the whole lab together, and a message from a lab is trusted as coming from that lab, not from one slot in it.
+- **So a lab serves one repository at a time.** All its slots work on the same app. It holds one GitHub token, for that repository, and one gateway login, both handled from the Mac like any environment's ([4.6](#46-credentials-and-settings)). `grx new --ios` refuses a slot for a second repository while the lab is in use.
+- **A lab is fresh for each batch of work, not for each slot.** The first `grx new --ios <repo>` clones `ios-base` and starts the lab. Each later one adds a slot, which gets a new simulator and a new clone and nothing else new: the agent's settings, the shared package caches and whatever an earlier slot left in the lab are still there. Removing the last slot deletes the lab, after the same unsaved-work checks as `grx rm`. The next batch starts from a clean copy.
+- **Each agent is given its simulator's ID** and told never to use the names `booted` or `all`. With several simulators running, `booted` means any one of them. (Docs.)
+
+The `grx` commands, for a slot:
+
+| Command | In the lab |
+|---|---|
+| `grx new --ios REPO` | Adds a slot. The first one creates the lab, under the same lock as any `grx new`. |
+| `grx attach NAME` | Connects this tab to the slot's agent, starting the lab and the slot's simulator if they are stopped. |
+| `grx stop NAME`, `grx start NAME` | Stop or start one slot's agent and simulator. The lab's memory goes back to the Mac only when its last running slot stops, which stops the lab. `grx gc` follows the same rule. |
+| `grx rm NAME` | Ends that slot's SSH session and every process started from it, deletes its simulator by ID, then deletes its folder. The other slots keep running. Whether anything of a slot's can outlive its SSH session is Open. |
+| `grx sessions` | After a restart: starts the lab, waits for SSH, starts each slot's simulator and reconnects each slot's Rex session. |
+
+| | Linux environment | The iOS lab | A slot in the lab |
+|---|---|---|---|
+| How many at once | As many as the budget allows | **One** | As many as the lab was sized for. Three to start. |
+| Kept apart from | Everything but its own volume | The Mac and every Linux environment | The Mac. **Not** the other slots. |
+| Fresh | For each task | For each batch of work on one app | A new simulator copy and a new clone. Nothing else. |
+| Start | Seconds | About 30 seconds (Reported) | Open |
+| Disk | 20 to 120 GiB | About 140 GiB | Its clone, its build folder and its simulator's data. Sizes are Open. |
+
+**Sizing the lab.** A VM's memory and processors are set before it starts, so the lab's size is fixed in `golden.toml`, and the whole lab counts against the budget while it runs ([4.4](#44-caps-and-the-budget)).
+
+| Slots | Processors | Memory |
 |---|---|---|
-| How many at once | As many as the budget allows | **One** |
-| Fresh for each task | Yes | Yes, a new clone of `ios-base` |
-| Start | Seconds | About 30 seconds (Reported) |
-| Size | 20 to 120 GiB | About 140 GiB disk, 8 GiB memory, 4 processors |
+| 1 | 4 | 8 GiB |
+| 3 (the starting value) | 8 | 20 GiB |
 
-Why one at a time: Apple's licence allows "up to two additional copies or instances" of macOS on a Mac, and its virtualization layer refuses a third running macOS VM (Reported). A clean base plus a working copy is two. Two long-lived VMs reused between tasks would also be two, but then one task inherits whatever the last one left behind, which is not isolation. Whether an image that is stored and never started counts as a copy is a legal question I cannot settle. It is in [section 11](#11-decisions-that-are-yours).
+**These are guesses:** 8 GiB for the first slot and 6 GiB for each further one. They rest on two outside figures. Cua's own check of its iOS image gives the VM 8 GB for one simulator, a build and a test run of a small app. (Docs. That is what Cua uses, not a measured minimum.) The author of a simulator-trimming tool measured an untrimmed simulator at 4.0 GB. (Reported.) Building a real app in three slots at once may need far more. Phase 0 measures it.
+
+How an agent sees and taps the app:
+
+- **AXe**, a command-line tool that reads the screen as a list of controls, taps, types, swipes and takes screenshots. Every AXe command must name the simulator by its ID. On Xcode 27 it works through Device Hub and does not need the Simulator app. (Docs: AXe 2.3.0, which was checked on an Xcode 27 beta.) It is installed in `ios-base` at a pinned version. Its instructions offer only Homebrew. Installing it with mise is Open.
+- **XCUITest**, Apple's own screen tests, for every check worth keeping. Any agent can rerun them: `xcodebuild test` with the slot's simulator ID as the destination and the slot's build folder.
+- **Xcode's own parallel testing is switched off in the lab** at first. It makes extra simulator copies of its own, outside the slot count. (Reported.)
+- **The aim is simulators with no window.** Whether Device Hub then has to be open in the lab's desktop session is Open. To see a simulator, ask the agent for a screenshot. A live view of the lab's screen is Open.
+
+**Where Cua fits.** Its VM tool cannot add VMs (above). Its ready-made iOS image is the other route to try if this recipe fails in phase 0, and it has real costs. Its screen driver suits a Mac app with one agent in the lab, not several simulators. The reasons are in [section 8](#8-considered-and-not-chosen).
+
+**A Mac app** has no simulator. It runs on the lab's one desktop, which takes one agent at a time.
+
+**The least proven part of this plan.** Simulators with no window, driven over SSH, inside a VM, on Xcode 27: I found nobody who has run that combination. The nearest thing is Cua's check script, which does it on Xcode 26.6 in a macOS 26 guest with a logged-in desktop. Xcode 27 no longer ships the Simulator app. Device Hub replaces it. (Measured: the Xcode 27.2 bundle on the MacBook.) How fast a simulator's screen responds inside a VM is also unmeasured. These are the first tests of [phase 0 E](#phase-0-prove-it-by-hand).
 
 Details:
 
 - **Built without clicks:** macOS 27 can create the user and turn on automatic login and Remote Login when a VM first starts. Xcode is downloaded on the Mac and installed inside from the command line. (Docs. Host and guest must both be macOS 27.)
+- **The recipe also prepares the simulator:** it creates the one that every slot copies, starts it once so later starts are quicker, and builds the simulator's shared library cache. Without that cache a simulator is reported to use about ten times the memory. (Reported.)
 - **`grx` connects over SSH with a key made for that VM.** Tart's own `tart exec` needs an extra agent program inside the guest, which also shares the clipboard with the Mac.
 - **No signing keys in an agent's VM.** Simulator work needs none. Builds for a real device or the App Store are yours to run, outside this plan.
 - **Code is cloned onto the VM's own disk.** Shared folders have open crash bugs on macOS 27. (Reported.)
@@ -466,7 +522,7 @@ Each setting has one home.
 |---|---|---|
 | `server.toml` | Choices about the Mac itself: FileVault, power, updates, sharing, Rex, and the versions of the three apps. It stays where it is. | Setup, which applies it. The audit, which checks it. |
 | `mise.toml` | The Mac's own tools, pinned, and the task names | mise |
-| `golden.toml` | Environments: budget, profiles, repositories, seed source, where secrets are | `grx` |
+| `golden.toml` | Environments: budget, profiles, the iOS lab, repositories, seed source, where secrets are | `grx` |
 | `golden/mise.toml` | The tools inside the golden image, pinned | mise, while the image is built |
 
 `golden.toml`, with numbers for a 64 GB Mac mini:
@@ -495,6 +551,12 @@ cpus = 8
 memory_gib = 32
 disk_gib = 120
 build_jobs = 4
+
+[ios]                  # the iOS lab. See section 4.8. Guesses until phase 0 measures them.
+slots = 3              # simulators, one per agent
+cpus = 8
+memory_gib = 20        # 8 for the first slot, 6 for each further one
+disk_gib = 140
 
 [defaults]
 profile = "rust"
@@ -568,7 +630,10 @@ No launcher yet. Typed commands on a real Mac mini that was set up with today's 
 
 | Test | If it fails |
 |---|---|
-| Build `ios-base` from the recipe. Clone it, start it, connect over SSH, build a sample app and run its tests in a simulator. Time it. Check the network rule holds for the VM. | iOS work waits. It never moves onto the Mac itself, which would give up isolation. |
+| Build `ios-base` from the recipe, with a macOS 27 guest and Xcode 27. Clone it to `ios-lab`, start it with no window and connect over SSH. Time it. Check the network rule holds for the VM. | iOS work waits. It never moves onto the Mac itself, which would give up isolation. Cua's ready-made image is the other route to try, at the costs listed in [section 8](#8-considered-and-not-chosen). |
+| One simulator with no window, over SSH: start it, build and install a sample app, run its tests, take a screenshot, and have AXe read the screen and tap a button. | Keep Device Hub open in the lab's desktop session and try again. If that fails too, screen testing waits for a combination somebody has proven. The only one I found is Cua's, Xcode 26.6 in a macOS 26 guest, and this plan has no recipe for it. |
+| Three slots at once: three copies of the prepared simulator, three clones, three build folders. Three agents each build, install and drive a different screen at the same moment. Does any slot ever show another slot's app? | Fix how the simulator ID and the build folder are handed to each agent. |
+| Measure during that run: memory of each simulator, peak memory and time of three builds at once, and how long a tap takes to show on screen. | Change the numbers in 4.8. Lower `slots`. Let one slot build at a time. Try trimmed simulators ([section 8](#8-considered-and-not-chosen)). |
 
 ### Phase 1. Linux environments
 
@@ -596,9 +661,9 @@ The hub, the listener, the commands, the hooks for Claude Code and the extension
 
 ### Phase 5. Swift and iOS
 
-The Tart recipe, `grx new --ios`, the VM's place in the budget.
+The Tart recipe, `grx new --ios`, slots, the lab's place in the budget.
 
-**Done when:** an agent in `ios-work` builds a sample app and runs its tests in a simulator with nobody touching the Mac, and the next task starts from a clean copy.
+**Done when:** three agents in three slots of `ios-lab` each build a sample app and test a different feature in their own simulator at the same time, with nobody touching the Mac. A fourth slot is refused while `slots = 3`. A slot for a second repository is refused while the lab is in use. One slot is removed in the middle of a build while the other two keep building. After a reboot of the Mac, `grx sessions` brings the lab and its slots back. After the last slot is removed, the next lab starts from a clean copy.
 
 ### Phase 6. One-command setup and the new guide
 
@@ -637,9 +702,11 @@ Measured on the MacBook on 2026-12-13, with `container` 1.2.2 and a small test i
 | Rex variables inside the container | None, as intended |
 | The same on OrbStack's Docker: disk cap per container | Refused. The disk is one shared pool. |
 
+Measured on the MacBook on 2026-12-14: Xcode 27.2 (build 27B52) carries Device Hub in its bundle and no Simulator app, and `simctl` still answers.
+
 Two tests were attempted on the MacBook and stopped by its permission checks, so they have run nowhere: a real Rust build in a capped container, and iroh between two containers.
 
-Not verified by anyone here: everything about `container` 1.7.1, everything on a real headless Mac mini, every Rex feature newer than server preview 25 or on an iPhone, the firewall rules, and all code and TOML in this plan, which are sketches.
+Not verified by anyone here: everything about `container` 1.7.1, everything on a real headless Mac mini, every Rex feature newer than server preview 25 or on an iPhone, the firewall rules, everything about a macOS VM and the simulators inside one, and all code and TOML in this plan, which are sketches.
 
 ---
 
@@ -660,6 +727,16 @@ Not verified by anyone here: everything about `container` 1.7.1, everything on a
 | mise's own `bootstrap` sections for power settings and host checks | They work (Docs), but they would put the Mac's settings in two files, and its host check stops the run on a fresh Mac before FileVault and automatic login can be changed. Its Command Line Tools command is used. |
 | A Rex resume rule that restarts `grx attach` after a restart | `grx` replaces itself with the container command, Rex does not save a program that runs under another program, and it would store the command line in plain text. `grx sessions` is the one way back. |
 | Two long-lived macOS VMs, reused | One task inherits what the last one left. |
+| One macOS VM per feature under test | Two running macOS VMs is the ceiling for every tool, and one of the two copies is the clean image. That is one feature at a time. |
+| Simulators on the Mac itself, with no VM | No ceiling, and no isolation: every agent would run as you. |
+| **Lume**, Cua's VM tool, in place of Tart | Same Apple layer, so no extra VMs. It adds an open-source licence and a control API. It has no ready setup for a macOS 27 guest, and runs commands in the guest over SSH only. (Docs.) A user reports that on macOS 27 its automatic setup fails when started from a terminal multiplexer and then deletes the VM, in an issue that is still open. (Reported.) |
+| **Cua's ready-made iOS VM** (`cua sandbox create macos --tier dev`) | Xcode, a simulator and the screen-control permissions set up for you, about 27 GB. Its recipe pins Xcode 26.6 on a macOS 26 guest, but Cua's own list of images says that one is not published yet. Built on your Mac instead, it copies your Mac's Xcode into a macOS 26 guest. It runs on Lume, not Tart. It keeps a base image, the developer image and the running copy, which looks like three copies under the strict reading of Apple's licence. The service Cua runs inside each such VM is source-available, not open source. (Docs, except the count of copies, which is my reading.) **The other route to try if the Tart recipe fails in phase 0, not a drop-in replacement.** |
+| Cua Driver for tapping in simulators | It lets an agent see and click a Mac app's window in the background. Its docs say "Keep one controller per shared desktop". It refuses background typing into the simulator, and taps and swipes there are undocumented. (Docs.) It suits a Mac app with one agent in the lab. |
+| MobileBuildMCP, an MCP server for Xcode builds and simulators | It drives the screen through a bundled AXe, and its no-window mode is off by default. (Docs.) The plan carries no MCP servers at first, and AXe alone covers the need. |
+| A private set of simulators for each slot (`simctl --set`) | Apple's newer device tool and Device Hub see only the default set, and two AXe commands refuse any other. (Docs: AXe's notes.) Slots copy a simulator inside the default set. |
+| A separate macOS user for each slot | A real wall between slots, because each user gets its own simulator service. Whether each user then needs its own logged-in desktop is Open, and I found nobody who has tried it. For later, if slots must not trust each other. |
+| Trimmed simulators (`simslim`) | Its author reports 0.9 GB for a trimmed simulator against 4.0 GB, and twelve on a 16 GB Mac. (Reported.) It switches off parts of the simulated system, which may be the parts under test. An experiment if memory is the limit. |
+| Cua's Linux desktops, for testing a web app on screen | Each agent gets its own Linux desktop with a browser, and no macOS VM is used. They need Docker or Podman beside Apple `container`. (Docs.) A browser test tool inside a Linux environment may do the same with neither. Open. |
 | macOS's own sandbox, or Claude Code's sandbox mode | They limit files and network but cap no memory, processors or disk, and Claude Code's docs say its sandbox is not a security boundary. Fine as an extra layer inside an environment. |
 | iroh-gossip, or `dumbpipe` alone | Gossip: see 4.7. `dumbpipe`: one-to-one, serves a single connection and exits. |
 | `reason-network` | Agent messaging over iroh already built, but through MCP, with an account and usage reports by default, and no omp support listed. |
@@ -683,6 +760,9 @@ Rex reached version 1.0 on 2026-12-03 and is closed source, yet more than 100 pu
 | `vercel-labs/rex-tinyarms` | One session per git worktree, with a warm spare kept ready. |
 | `53able/sandbox-nap` | Apple `container` with a memory budget: idle sandboxes are stopped, least recently used first. |
 | `cburkhal/sandcastle` | Notes on Apple `container` 1.7.1 for agents: clone in, fetch out. Volumes start owned by root. |
+| `trycua/cua` | A ready-made macOS VM for iOS work, and a check script that builds an app, runs its tests and takes a simulator screenshot over SSH with no window. On Xcode 26.6. |
+| `MobAI-App/simslim` | Twelve trimmed simulators on a 16 GB Mac, each driven by its own agent. Its author's report. |
+| Flowdeck and Bitrig (commercial) | Several agents on one iOS app. Both give each agent its own copy of the code and its own build folder. One gives each its own simulator. The other hands simulators out from a pool. |
 
 Three lessons repeat across these and across reports from people who ran agent servers for weeks:
 
@@ -713,7 +793,7 @@ Found during this work. They belong on the `rex` branch whether or not Golden Re
 | 3 | Claude Code inside environments: your subscription token, or an API key with a spending cap, if the gateway does not work? | A stolen subscription token costs your allowance until you revoke it. A capped key costs at most the cap, and you pay per use. |
 | 4 | Create a GitHub App and install it on your repositories? | It is what lets any repository work with no per-repository setup. About five minutes, once. |
 | 5 | Secrets in the Mac's keychain with 1Password as the record, or read from 1Password each time? | The first is simpler and works offline. The second can be cut off from anywhere. |
-| 6 | iOS: one task at a time? | The strict reading of Apple's licence. A looser reading would allow two. |
+| 6 | iOS: one lab at a time? | The strict reading of Apple's licence: the clean image and one lab are the two copies. A looser reading would allow a second lab, for a second repository. How many slots a lab has is set by memory, not by the licence. |
 | 7 | If Apple `container` fails phase 0: Lima (slower starts) or Docker Sandboxes (a Docker account, closed source)? | It is the fallback. |
 | 8 | Should agents inside an environment run without permission prompts? | It is the main payoff of isolation. My advice: yes, once the network rule is proven and decision 3 is made, because what an environment holds is then small and known. |
 | 9 | The names `grx` and `parley`. | Cheap to change now. |
@@ -725,6 +805,7 @@ Found during this work. They belong on the `rex` branch whether or not Golden Re
 - **The network rule may not be enforceable with Apple's tool.** It is the first test and a stop condition.
 - **Apple `container` is young for this job.** A release every two to four weeks, no automatic restart of containers, memory never returned, and an open macOS 27.0 bug that hangs it.
 - **The custom parts are many:** a launcher, a messenger, a setup program, a VM recipe. Phase 0 exists so that none is written on a guess, and each later phase is useful without the next.
+- **Several simulators in one VM is the least proven part.** Nobody I found has run Xcode 27 simulators with no window inside a VM, and the memory figures are other people's. Phase 0 E tests it before anything is built on it.
 - **A token inside an environment can be stolen.** Kept small by scope and lifetime, and by the choice in decision 3.
 - **Agents talking to agents cost tokens and can loop.** The limits in `parley` are not optional.
 - **Rex moves fast**, with a server preview about every three days. The plan touches Rex in two small places.
@@ -750,3 +831,5 @@ The first draft was reviewed on 2026-12-13 by GPT Astra 6.3 and Gemini 4 Neon, e
 | Several labels were stronger than the evidence, and three statements were wrong. | Fixed: where the timings were measured, what Rex restores, and how Claude Code's own messaging works. |
 
 Where they disagreed, I chose: a GitHub App over hand-made tokens (Astra's view), the Python setup over mise's host settings (Neon's view), and keeping iOS in this plan as a late phase where Neon would move it to a second document.
+
+**Changed after that review.** On 2026-12-14 section 4.8 was rewritten around one lab with several simulators, with the rows that belong to it in sections 2 to 9, 11 and 12. It follows research into Cua and into testing several features of one app at once: five topics, each fact-checked against the tools' own repositories. Of 86 claims, 61 were confirmed, 25 were corrected in part and none was refuted. Astra and Neon have not seen this change. One fresh reviewer read it before it was committed and found no blockers. Its findings on this change are applied.
